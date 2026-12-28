@@ -1344,6 +1344,9 @@ def main():
     ap.add_argument("--fp32-only", action="store_true", help="Chinese probe: skip RD/quant/freeze stages, train pure FP32.")
     ap.add_argument("--save-pt", default=None, help="Save FP32 (EMA) state_dict to this path at the end.")
     ap.add_argument("--no-amp", action="store_true", help="Disable CUDA autocast (use plain FP32; best for T4).")
+    ap.add_argument("--init-pt", default=None, help="Initialize weights from a saved FP32 state_dict (.pt) before training/QAT.")
+    ap.add_argument("--st-fp32", type=int, default=None, help="Override step at which QAT/RD starts (e.g. 1 for pure QAT fine-tune).")
+    ap.add_argument("--st-freeze", type=int, default=None, help="Override step at which Freeze-Mask starts.")
     ap.add_argument("--out-dir", default="out", help="Output directory for model binary & optional WAVs.")
     ap.add_argument("--verify-bin", default=None, help="Inspect and round-trip verify an existing .k2fn or .a5v2 file.")
     args = ap.parse_args()
@@ -1385,6 +1388,10 @@ def main():
 
     model = build_model(args.arch).to(device)
     model.init_from_cache(cache, glottal_phase=glottal_phase)
+    if args.init_pt:
+        ck = torch.load(args.init_pt, map_location="cpu", weights_only=False)
+        model.load_state_dict(ck["state_dict"])
+        print(f"Initialized weights from {args.init_pt}", flush=True)
     model_cls = type(model)
     b_init = model.export_bytes()
     model_cls.from_bytes(b_init)
@@ -1420,6 +1427,10 @@ def main():
     if args.fp32_only:
         st_fp32 = total_steps + 1
         st_freeze = total_steps + 1
+    if args.st_fp32 is not None:
+        st_fp32 = args.st_fp32
+    if args.st_freeze is not None:
+        st_freeze = args.st_freeze
     teacher_fp32 = None
     lam = 4e-4 if is_sub1kb else 3e-4
     lam3 = 0.0
