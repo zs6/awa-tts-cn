@@ -1345,6 +1345,7 @@ def main():
     ap.add_argument("--save-pt", default=None, help="Save FP32 (EMA) state_dict to this path at the end.")
     ap.add_argument("--no-amp", action="store_true", help="Disable CUDA autocast (use plain FP32; best for T4).")
     ap.add_argument("--init-pt", default=None, help="Initialize weights from a saved FP32 state_dict (.pt) before training/QAT.")
+    ap.add_argument("--resume", action="store_true", help="Resume training from partial checkpoint given by --init-pt (state_dict+step+optimizer+ema).")
     ap.add_argument("--st-fp32", type=int, default=None, help="Override step at which QAT/RD starts (e.g. 1 for pure QAT fine-tune).")
     ap.add_argument("--st-freeze", type=int, default=None, help="Override step at which Freeze-Mask starts.")
     ap.add_argument("--out-dir", default="out", help="Output directory for model binary & optional WAVs.")
@@ -1388,10 +1389,16 @@ def main():
 
     model = build_model(args.arch).to(device)
     model.init_from_cache(cache, glottal_phase=glottal_phase)
+    start_step = 0
+    resume_ck = None
     if args.init_pt:
         ck = torch.load(args.init_pt, map_location="cpu", weights_only=False)
         model.load_state_dict(ck["state_dict"])
         print(f"Initialized weights from {args.init_pt}", flush=True)
+        if args.resume and "step" in ck:
+            resume_ck = ck
+            start_step = int(ck["step"])
+            print(f"Resuming training at step {start_step}", flush=True)
     model_cls = type(model)
     b_init = model.export_bytes()
     model_cls.from_bytes(b_init)
@@ -1415,6 +1422,12 @@ def main():
         fused=(device.type == "cuda"),
     )
     ema = [p.detach().clone() for p in ps]
+    if resume_ck is not None:
+        if "opt" in resume_ck:
+            opt.load_state_dict(resume_ck["opt"])
+        if "ema" in resume_ck:
+            ema = [e.to(device).clone() for e in resume_ck["ema"]]
+        print(f"Restored optimizer/EMA state from step {start_step}", flush=True)
 
     def swap_ema():
         for p, e in zip(ps, ema):
@@ -1439,7 +1452,7 @@ def main():
     if monitor_samples:
         os.makedirs(mon_dir, exist_ok=True)
     t0 = time.time()
-    step = 0
+    step = start_step
     best_sc = 1e9
     best_blob: Optional[bytes] = None
     order = list(range(len(pre_batches)))
@@ -1501,6 +1514,12 @@ def main():
                     write_wav(os.path.join(mon_dir, f"step_{step:05d}_{k}.wav"), mw)
                 model.train()
             torch._foreach_lerp_(ema, [p.detach() for p in ps], 1.0 - min(0.9985, step / (step + 100.0)))
+
+            if args.save_pt and step % 250 == 0 and step < total_steps:
+                tmp_ck = args.save_pt + ".part"
+                torch.save({"arch": args.arch, "state_dict": model.state_dict(), "step": step,
+                            "opt": opt.state_dict(), "ema": [e.detach().cpu() for e in ema]}, tmp_ck)
+                os.replace(tmp_ck, args.save_pt)
 
             if step == st_fp32:
                 model.use_qat = False
