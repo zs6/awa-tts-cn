@@ -146,14 +146,14 @@
     '银行的行长说，2024年12月31号下午三点开会，不要迟到。'
   ];
   var STYLES = [
-    { name: '原声', p: 1.0, f: 1.0, s: 1.0, e: 0, b: 0.3 },
-    { name: '曼波风', p: 1.16, f: 1.10, s: 0.94, e: 2.5, b: 0.3 },
-    { name: '更嗲', p: 1.28, f: 1.18, s: 0.90, e: 3.5, b: 0.3 }
+    { name: '原声', p: 1.0, f: 1.0, s: 1.0, e: 0, b: 0.3, w: 0, l: 0, a: 0 },
+    { name: '曼波讲故事', p: 1.39, f: 1.0, s: 0.805, e: -1.9, b: 0.53, w: 1.3, l: 2.0, a: -2.3 },
+    { name: '更嗲', p: 1.52, f: 1.04, s: 0.77, e: -1.2, b: 0.55, w: 1.5, l: 2.0, a: -2.0 }
   ];
   var ex = null, mem = null;
   var modelCache = {};
   var current = MODELS[0];
-  var currentStyle = STYLES[0];
+  var currentStyle = STYLES[1];
   var lastUrl = null;
 
   function b64ToBytes(b64) {
@@ -201,7 +201,7 @@
     var heap = new Uint8Array(ex.memory.buffer);
     heap.set(u8, ptr);
     heap[ptr + u8.length] = 0;
-    if (ex.tts_set_style) ex.tts_set_style(currentStyle.p, currentStyle.f, currentStyle.s, currentStyle.e, currentStyle.b);
+    if (ex.tts_set_style) ex.tts_set_style(currentStyle.p, currentStyle.f, currentStyle.s, currentStyle.e, currentStyle.b, currentStyle.w, currentStyle.l, currentStyle.a);
     var t0 = performance.now();
     var n = ex.tts_synth(ptr);
     var ms = performance.now() - t0;
