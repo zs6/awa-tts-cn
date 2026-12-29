@@ -6,8 +6,8 @@ import numpy as np, soundfile as sf, pyworld as pw
 
 JS = os.path.abspath("tools/synth_style.js")
 WASM = "cpp/awa_tts_cn.wasm"
-MODEL = "out/manbo_colab/awa-voice-cn-manbo-6kb.k2fn"
-OUT = "out/manbo_new"
+MODEL = "out/manbo_colab/awa-voice-cn-manbo-12kb.k2fn"
+OUT = "out/manbo_new12"
 TESTS = ["今天天气不错，我们一起去公园散步吧。", "银行的行长说，2024年12月31号下午三点开会，不要迟到。",
          "你好，世界！", "请问，去火车站怎么走？", "北京大学的学生在图书馆里看书。", "绿色的小鸟在雪地里唱歌。"]
 
