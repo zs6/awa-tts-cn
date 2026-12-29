@@ -1,6 +1,6 @@
 // Usage: node tools/synth_style.js <wasm> <model> <tokens> <out.wav> <pitch> <formant> <speed> <presence_db> <breath>
 const fs = require('fs');
-const [wasmPath, modelPath, text, outPath, p, f, s, e, b] = process.argv.slice(2);
+const [wasmPath, modelPath, text, outPath, p, f, s, e, b, w, l, a] = process.argv.slice(2);
 const mod = new WebAssembly.Module(fs.readFileSync(wasmPath));
 const ex = new WebAssembly.Instance(mod, {}).exports;
 const mb = fs.readFileSync(modelPath);
@@ -14,7 +14,7 @@ const u8 = new TextEncoder().encode(text);
 const ptr = ex.wasm_alloc(u8.length + 1);
 const heap = new Uint8Array(ex.memory.buffer);
 heap.set(u8, ptr); heap[ptr + u8.length] = 0;
-ex.tts_set_style(parseFloat(p), parseFloat(f), parseFloat(s), parseFloat(e), parseFloat(b));
+ex.tts_set_style(parseFloat(p), parseFloat(f), parseFloat(s), parseFloat(e), parseFloat(b), parseFloat(w || '0'), parseFloat(l || '0'), parseFloat(a || '0'));
 const n = ex.tts_synth(ptr);
 if (n <= 0) throw new Error('synth failed');
 const pcm = new Float32Array(ex.memory.buffer, ex.tts_pcm_ptr(), n).slice();
