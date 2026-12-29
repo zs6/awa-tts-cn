@@ -23,7 +23,7 @@ def ap_profile(path):
     return np.array([a[:, : max(1, nb // 12)].mean(), a[:, nb // 12: nb // 3].mean(), a[:, nb // 3:].mean()])
 
 
-for b in [1.3, 1.4, 1.5]:
+for b in [0.25, 0.3]:
     aps, cers, durs = [], [], []
     for i, text in enumerate(TESTS):
         out = f"out/breath_demo/b{b:.1f}_{i}.wav"
