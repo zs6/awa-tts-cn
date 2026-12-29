@@ -93,7 +93,7 @@
     <h1>中文离线语音合成</h1>
     <span class="badge">纯离线 · 6 KB 模型 · WebAssembly</span>
   </header>
-  <p class="sub">输入中文，浏览器本地合成语音；不上传、不联网、无服务器。引擎 46 KB + 模型 2.7–6.4 KB。</p>
+  <p class="sub">输入中文，浏览器本地合成语音；不上传、不联网、无服务器。引擎 46 KB + 模型 6–12 KB。</p>
 
   <div class="card">
     <label class="field" for="text">要合成的中文</label>
@@ -130,7 +130,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var MODELS = [
-    { id: 'awa-voice-cn-manbo-6kb.k2fn', name: '曼波讲故事 · 6 KB', size: 6517 },
+    { id: 'awa-voice-cn-manbo-12kb.k2fn', name: '曼波讲故事 · 12 KB', size: 12502 },
     { id: 'awa-voice-cn-6kb.k2fn', name: '标贝原声 · 6 KB', size: 6229 }
   ];
   var SAMPLES = [
@@ -141,7 +141,7 @@
     '绿色的小鸟在雪地里唱歌。',
     '银行的行长说，2024年12月31号下午三点开会，不要迟到。'
   ];
-  var STYLE = { p: 1.0, f: 1.0, s: 1.0, e: 0, b: 0.4, w: 0, l: 0, a: 0 };
+  var STYLE = { p: 1.0, f: 1.0, s: 1.0, e: 0, b: 0.5, w: 0, l: 0, a: 0 };
   var ex = null, mem = null;
   var modelCache = {};
   var current = MODELS[0];
