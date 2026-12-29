@@ -388,6 +388,124 @@ s = s.replace("// Awa-TTS Ultra-Tiny Cross-Platform Native Acoustic TTS Engine (
 # torch.round uses round-half-to-even; use std::rint (current rounding mode = nearest-even) for parity
 rep("int di = on ? (int)std::llround(std::expm1(c0)) : 0;", "int di = on ? (int)std::rint(std::expm1(c0)) : 0;")
 
+
+# ---------------- Voice style (pitch / formant / speed / presence EQ) ----------------
+rep("static bool synthesize_pcm(const Model& M, const char* text, Vec<float>& pcm) {", """struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; };
+static CnStyle g_style;
+
+static void apply_presence_eq(float* pcm, int n, float gain_db) {
+    // RBJ peaking EQ around 4 kHz (presence range)
+    const double f0 = 4000.0, Q = 0.9, A = std::pow(10.0, (double)gain_db / 40.0);
+    const double w0 = 2.0 * PI * f0 / (double)SR;
+    const double cw = std::cos(w0), sw = std::sin(w0);
+    const double alpha = sw / (2.0 * Q);
+    const double nb0 = (1.0 + alpha * A) / (1.0 + alpha / A);
+    const double nb1 = (-2.0 * cw) / (1.0 + alpha / A);
+    const double nb2 = (1.0 - alpha * A) / (1.0 + alpha / A);
+    const double na1 = (-2.0 * cw) / (1.0 + alpha / A);
+    const double na2 = (1.0 - alpha / A) / (1.0 + alpha / A);
+    double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    for (int i = 0; i < n; i++) {
+        double x = (double)pcm[i];
+        double y = nb0 * x + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        if (y > 0.99) y = 0.99; else if (y < -0.99) y = -0.99;
+        pcm[i] = (float)y;
+    }
+}
+
+static bool synthesize_pcm(const Model& M, const char* text, Vec<float>& pcm) {""")
+
+rep("int di = on ? (int)std::rint(std::expm1(c0)) : 0;",
+    "int di = on ? (int)std::rint(std::expm1(c0) * (double)g_style.speed) : 0;")
+
+rep("""        f0[t] = sm + fd + M.f0_bias;
+    }
+
+    int ch = M.c.ch, cn = M.c.cn;""", """        f0[t] = sm + fd + M.f0_bias;
+    }
+    if (g_style.pitch != 1.0f) {
+        float add = (float)std::log((double)g_style.pitch);
+        for (int t = 0; t < T; t++) {
+            float hz = 200.0f * (float)std::exp((double)f0[t]);
+            if (hz < 1100.0f) f0[t] += add;
+        }
+    }
+
+    int ch = M.c.ch, cn = M.c.cn;""")
+
+rep("    vocode_pcm(f0.d, spec_h.d, spec_n.d, T, M.glottal_phase, M.c.n_phase, dur[0], dur[L - 1], pcm);", """    if (g_style.formant != 1.0f) {
+        float kf = g_style.formant;
+        Vec<float> th, tn; th.resize(T * N_BINS_H); tn.resize(T * N_BINS_N);
+        for (int t = 0; t < T; t++) {
+            const float* sh = spec_h.d + t * N_BINS_H; float* dh = th.d + t * N_BINS_H;
+            for (int b = 0; b < N_BINS_H; b++) {
+                float x = (float)b / kf; int i0 = (int)x;
+                if (i0 >= N_BINS_H - 1) { dh[b] = sh[N_BINS_H - 1]; }
+                else { float a = x - (float)i0; dh[b] = sh[i0] * (1.0f - a) + sh[i0 + 1] * a; }
+            }
+            const float* sn = spec_n.d + t * N_BINS_N; float* dn = tn.d + t * N_BINS_N;
+            for (int b = 0; b < N_BINS_N; b++) {
+                float x = (float)b / kf; int i0 = (int)x;
+                if (i0 >= N_BINS_N - 1) { dn[b] = sn[N_BINS_N - 1]; }
+                else { float a = x - (float)i0; dn[b] = sn[i0] * (1.0f - a) + sn[i0 + 1] * a; }
+            }
+        }
+        std::memcpy(spec_h.d, th.d, sizeof(float) * (size_t)T * N_BINS_H);
+        std::memcpy(spec_n.d, tn.d, sizeof(float) * (size_t)T * N_BINS_N);
+    }
+    vocode_pcm(f0.d, spec_h.d, spec_n.d, T, M.glottal_phase, M.c.n_phase, dur[0], dur[L - 1], pcm);
+    if (g_style.presence_db != 0.0f) apply_presence_eq(pcm.d, pcm.n, g_style.presence_db);""")
+
+rep("""__attribute__((export_name("tts_pcm_ptr")))
+const float* tts_pcm_ptr() { return g_wasm_pcm; }
+} // extern "C\"""", """__attribute__((export_name("tts_pcm_ptr")))
+const float* tts_pcm_ptr() { return g_wasm_pcm; }
+
+__attribute__((export_name("tts_set_style")))
+void tts_set_style(float pitch, float formant, float speed, float presence_db) {
+    g_style.pitch = pitch > 0.0f ? pitch : 1.0f;
+    g_style.formant = formant > 0.0f ? formant : 1.0f;
+    g_style.speed = speed > 0.0f ? speed : 1.0f;
+    g_style.presence_db = presence_db;
+}
+} // extern "C\"""")
+
+rep("""int main(int argc, char** argv) {
+    const char* g2p_bin = nullptr;
+    const char* g2p_model = nullptr;
+    int a = 1;
+    if (argc >= 6 && std::strcmp(argv[1], "--g2p") == 0) {
+        g2p_bin = argv[2];
+        g2p_model = argv[3];
+        a = 4;
+    }""", """static void parse_style(const char* v) {
+    // format: pitch,formant,speed,presence_db
+    const char* p = v;
+    float vals[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+    for (int i = 0; i < 4 && p && *p; i++) {
+        char* end = nullptr;
+        double x = std::strtod(p, &end);
+        if (end == p) break;
+        vals[i] = (float)x;
+        p = (*end == ',') ? end + 1 : nullptr;
+    }
+    if (vals[0] > 0.0f) g_style.pitch = vals[0];
+    if (vals[1] > 0.0f) g_style.formant = vals[1];
+    if (vals[2] > 0.0f) g_style.speed = vals[2];
+    g_style.presence_db = vals[3];
+}
+
+int main(int argc, char** argv) {
+    const char* g2p_bin = nullptr;
+    const char* g2p_model = nullptr;
+    int a = 1;
+    while (a < argc) {
+        if (std::strcmp(argv[a], "--style") == 0 && a + 1 < argc) { parse_style(argv[a + 1]); a += 2; }
+        else if (std::strcmp(argv[a], "--g2p") == 0 && a + 2 < argc) { g2p_bin = argv[a + 1]; g2p_model = argv[a + 2]; a += 3; }
+        else break;
+    }""")
+
 open(DST, "w", encoding="utf-8").write(s)
 print("wrote", DST, len(s), "bytes")
 # sanity: no leftover Japanese-only identifiers in retained code
