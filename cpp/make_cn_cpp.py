@@ -305,7 +305,7 @@ rep("""struct Model {
 """, """struct Model {
     ArchCfg c;
     float durb[2], f0_bias, f0_tau[2];
-    float mcep_mean[40], glottal_phase[16], f0_lin[N_PROS * 3], dur_lin[N_PROS * 2];
+    float mcep_mean[48], glottal_phase[16], f0_lin[N_PROS * 3], dur_lin[N_PROS * 2];
     float base_dur[N_BASE];
     Vec<float> in_proj, dw, w1, w2, edw, ew1, ew2, ddw, dw1, dw2, gb_u, gb_v, pos, out_v, out_n, dur_w, f0_h, f0_d;
 """)
@@ -319,7 +319,7 @@ cut("""        const uint8_t* data = raw;
     """        const uint8_t* data = raw;
         if (std::memcmp(data, "K2FN", 4) != 0) return false;
         int aid = data[4];
-        if (aid < 0 || aid >= 4) return false;
+        if (aid < 0 || aid >= 6) return false;
 """)
 rep("""        static const ArchCfg FN_CFG[3] = {
             {false, 24, 52, 52, 4, 8, 7, 7, 6, 24, 12, 16}, // S1_20kb_dense_d24
@@ -332,11 +332,13 @@ rep("""        static const ArchCfg FN_CFG[3] = {
             {true,  22, 28, 48, 4, 8, 5, 7, 6, 24, 12, 8},  // M3_20kb_sep_d22
         };
         c = is_fn ? FN_CFG[aid] : V2_CFG[aid];""",
-    """        static const ArchCfg FN_CFG[4] = {
+    """        static const ArchCfg FN_CFG[6] = {
             {false, 24, 52, 52, 4, 8, 7, 7, 6, 24, 12, 16}, // 0: S1_20kb_dense_d24 (ja)
             {true,  22, 28, 48, 4, 8, 5, 7, 6, 24, 12, 16}, // 1: S2_20kb_sep_d22 (ja)
             {false, 22, 42, 42, 4, 8, 7, 7, 5, 22, 12, 16}, // 2: S3_15kb_dense_d22 (ja)
             {false, 48, 96, 96, 4, 8, 7, 7, 8, 24, 12, 16}, // 3: cn_probe (zh-l1-1)
+            {true,  32, 48, 96, 4, 8, 5, 7, 8, 24, 12, 16}, // 4: cn_probe_s
+            {false, 80, 160, 160, 6, 10, 7, 7, 12, 32, 16, 16}, // 5: cn_probe_l
         };
         c = FN_CFG[aid];""")
 
