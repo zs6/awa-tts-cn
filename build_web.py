@@ -87,7 +87,23 @@ def build_assets():
     print(f"awa_data.js: wasm {os.path.getsize(wasm)} bytes, total {len(js)} bytes")
 
 
+
+
+def build_html():
+    tpl = open(os.path.join(WEB, "template.html"), encoding="utf-8").read()
+    parts = []
+    for name in ["cn_dict.js", "awa_data.js", "g2p.js"]:
+        js = open(os.path.join(WEB, name), encoding="utf-8").read()
+        js = js.replace("</script", "<" + chr(92) + "/script")
+        parts.append("<script>" + chr(10) + js + chr(10) + "</script>")
+    html = tpl.replace("<!--INJECT_SCRIPTS-->", chr(10).join(parts))
+    out = os.path.join(WEB, "index.html")
+    open(out, "w", encoding="utf-8").write(html)
+    print(f"index.html (standalone): {len(html.encode('utf-8'))} bytes")
+
+
 if __name__ == "__main__":
     os.makedirs(WEB, exist_ok=True)
     build_dict()
     build_assets()
+    build_html()
