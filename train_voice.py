@@ -75,7 +75,7 @@ from common import (
 
 
 # Architecture tables — ID order MUST match src/awa_tts.cpp!
-K2FN_ARCH_LIST = ["2kb_shared", "2kb", "15kb", "cn_probe", "cn_probe_s"]
+K2FN_ARCH_LIST = ["2kb_shared", "2kb", "15kb", "cn_probe", "cn_probe_s", "cn_probe_l"]
 K2FN_ARCHS: Dict[str, dict] = {
     "2kb_shared": dict(
         target_bytes=2048, sep=False, D=24, eh=52, dh=52, el=4, dl=8, ek=7, dk=7, gb_r=6, ch=24, cn=12
@@ -92,6 +92,9 @@ K2FN_ARCHS: Dict[str, dict] = {
     ),
     "cn_probe_s": dict(
         target_bytes=262144, sep=True, D=32, eh=48, dh=96, el=4, dl=8, ek=5, dk=7, gb_r=8, ch=24, cn=12
+    ),
+    "cn_probe_l": dict(
+        target_bytes=262144, sep=False, D=80, eh=160, dh=160, el=6, dl=10, ek=7, dk=7, gb_r=12, ch=32, cn=16
     ),
 }
 
