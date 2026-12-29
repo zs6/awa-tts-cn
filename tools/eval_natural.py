@@ -5,15 +5,15 @@ from make_tokens import text_to_tokens
 import numpy as np, soundfile as sf, pyworld as pw
 
 T = os.path.expandvars(r"%LOCALAPPDATA%\Temp\awa_cn_build")
-JS = os.path.join(T, "synth_style.js")
+JS = os.path.abspath("tools/synth_style.js")
 WASM = "cpp/awa_tts_cn.wasm"
 MODEL = "out/final_models/awa-voice-cn-6kb.k2fn"
 os.makedirs("out/natural_demo", exist_ok=True)
 TESTS = ["今天天气不错，我们一起去公园散步吧。", "银行的行长说，2024年12月31号下午三点开会，不要迟到。",
          "你好，世界！", "请问，去火车站怎么走？", "北京大学的学生在图书馆里看书。", "绿色的小鸟在雪地里唱歌。"]
-STYLES = [("orig", "1", "1", "1", "0", "1.5"),
-          ("manbo", "1.16", "1.10", "0.94", "2.5", "1.5"),
-          ("sweet", "1.28", "1.18", "0.90", "3.5", "1.5")]
+STYLES = [("orig", "1", "1", "1", "0", "0.3"),
+          ("manbo", "1.16", "1.10", "0.94", "2.5", "0.3"),
+          ("sweet", "1.28", "1.18", "0.90", "3.5", "0.3")]
 
 
 def ap_profile(path):
