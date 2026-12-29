@@ -78,7 +78,7 @@ def build_assets():
     os.makedirs(os.path.join(WEB, "models"), exist_ok=True)
     shutil.copyfile(wasm, os.path.join(WEB, "awa_tts_cn.wasm"))
     data = {"wasm": base64.b64encode(open(wasm, "rb").read()).decode()}
-    for name in ["awa-voice-cn-6kb.k2fn", "awa-voice-cn-2.7kb.k2fn"]:
+    for name in ["awa-voice-cn-manbo-6kb.k2fn", "awa-voice-cn-6kb.k2fn", "awa-voice-cn-2.7kb.k2fn"]:
         src = os.path.join(MODELS, name)
         shutil.copyfile(src, os.path.join(WEB, "models", name))
         data[name] = base64.b64encode(open(src, "rb").read()).decode()
