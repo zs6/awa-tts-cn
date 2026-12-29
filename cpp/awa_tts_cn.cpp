@@ -48,7 +48,7 @@ static constexpr int N_FFT_N = 256;
 static constexpr int N_BINS_N = 129;
 static constexpr double PI = 3.14159265358979323846;
 
-struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; float breath = 1.5f; };
+struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; float breath = 0.3f; };
 static CnStyle g_style;
 
 // Minimal growable pod array (zero libc++ / std::vector overhead!)
@@ -749,20 +749,52 @@ static void vocode_pcm(const float* logf0, const float* spec_h, const float* spe
     int n_samp = T * HOP;
     Vec<float> sh_adj, sn_adj;
     if (g_style.breath > 0.0f) {
-        // Transfer energy from harmonic envelope to noise envelope at higher frequencies
-        // (real female speech has much higher aperiodicity above 1 kHz than the raw vocoder mix)
+        // Power-preserving harmonic->noise redistribution above 800 Hz.
+        // Enforces a minimum noise fraction s_min(f) while keeping per-bin energy constant
+        // (no dropouts, no extra hiss: total spectrum stays identical to the raw vocoder).
         sh_adj.resize(T * N_BINS_H); sn_adj.resize(T * N_BINS_N);
-        for (int b = 0; b < N_BINS_H; b++) {
-            float f = 12000.0f * (float)b / (float)(N_BINS_H - 1);
-            float w = f <= 800.0f ? 0.0f : (f >= 3000.0f ? 1.0f : (f - 800.0f) / (3000.0f - 800.0f));
-            float ln = g_style.breath * 12.0f * w * 0.115129f;
-            for (int tt = 0; tt < T; tt++) sh_adj[tt * N_BINS_H + b] = spec_h[tt * N_BINS_H + b] - ln;
-        }
+        Vec<float> lns_v; lns_v.resize(N_BINS_N); float* lns = lns_v.d;
         for (int b = 0; b < N_BINS_N; b++) {
             float f = 12000.0f * (float)b / (float)(N_BINS_N - 1);
             float w = f <= 800.0f ? 0.0f : (f >= 3000.0f ? 1.0f : (f - 800.0f) / (3000.0f - 800.0f));
-            float ln = g_style.breath * 12.0f * w * 0.115129f;
-            for (int tt = 0; tt < T; tt++) sn_adj[tt * N_BINS_N + b] = spec_n[tt * N_BINS_N + b] + ln;
+            float smin = g_style.breath * w * w * (3.0f - 2.0f * w);
+            if (smin > 0.85f) smin = 0.85f;
+            lns[b] = smin > 1e-4f ? (float)std::log(smin) : -20.0f;
+        }
+        for (int tt = 0; tt < T; tt++) {
+            const float* sh = spec_h + (size_t)tt * N_BINS_H;
+            const float* sn = spec_n + (size_t)tt * N_BINS_N;
+            float* dh = sh_adj.d + (size_t)tt * N_BINS_H;
+            float* dn = sn_adj.d + (size_t)tt * N_BINS_N;
+            for (int b = 0; b < N_BINS_H; b++) {
+                int nb = b >> 1;
+                float h = sh[b], n = sn[nb];
+                float d2 = 2.0f * (h - n);
+                // log(H^2 + N^2) = 2*max + log1p(exp(-|d2|))
+                float mx = h > n ? h : n;
+                float tot = 2.0f * mx + (float)std::log(1.0f + (float)std::exp(-(d2 < 0 ? -d2 : d2)));
+                // current noise share = 1/(1+exp(2*(h-n)))
+                float e = d2 > 20.0f ? 1.0f : (d2 < -20.0f ? 0.0f : (float)std::exp(d2));
+                float s_cur = 1.0f / (1.0f + e);
+                float smin = (float)std::exp((double)lns[nb]);
+                float sp = s_cur > smin ? s_cur : smin;
+                float h_new = 0.5f * (tot + (float)std::log(1.0f - sp));
+                float n_new = 0.5f * (tot + (float)std::log(sp));
+                dh[b] = h_new;
+                if ((b & 1) == 0) dn[nb] = n_new;
+            }
+            for (int b = 1; b < N_BINS_N; b++) {
+                int hb = b << 1;
+                float h = sh[hb], n = sn[b];
+                float d2 = 2.0f * (h - n);
+                float mx = h > n ? h : n;
+                float tot = 2.0f * mx + (float)std::log(1.0f + (float)std::exp(-(d2 < 0 ? -d2 : d2)));
+                float e = d2 > 20.0f ? 1.0f : (d2 < -20.0f ? 0.0f : (float)std::exp(d2));
+                float s_cur = 1.0f / (1.0f + e);
+                float smin = (float)std::exp((double)lns[b]);
+                float sp = s_cur > smin ? s_cur : smin;
+                dn[b] = 0.5f * (tot + (float)std::log(sp));
+            }
         }
         spec_h = sh_adj.d; spec_n = sn_adj.d;
     }
@@ -1576,7 +1608,7 @@ void tts_set_style(float pitch, float formant, float speed, float presence_db, f
     g_style.formant = formant > 0.0f ? formant : 1.0f;
     g_style.speed = speed > 0.0f ? speed : 1.0f;
     g_style.presence_db = presence_db;
-    g_style.breath = breath >= 0.0f ? breath : 1.5f;
+    g_style.breath = breath >= 0.0f ? breath : 0.3f;
 }
 } // extern "C"
 #else
@@ -1615,7 +1647,7 @@ static bool run_g2p_engine(const char* g2p_bin, const char* g2p_model, const cha
 static void parse_style(const char* v) {
     // format: pitch,formant,speed,presence_db
     const char* p = v;
-    float vals[5] = {1.0f, 1.0f, 1.0f, 0.0f, 1.5f};
+    float vals[5] = {1.0f, 1.0f, 1.0f, 0.0f, 0.3f};
     for (int i = 0; i < 5 && p && *p; i++) {
         char* end = nullptr;
         double x = std::strtod(p, &end);
