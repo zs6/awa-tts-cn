@@ -389,11 +389,37 @@ s = s.replace("// Awa-TTS Ultra-Tiny Cross-Platform Native Acoustic TTS Engine (
 rep("int di = on ? (int)std::llround(std::expm1(c0)) : 0;", "int di = on ? (int)std::rint(std::expm1(c0)) : 0;")
 
 
-# ---------------- Voice style (pitch / formant / speed / presence EQ) ----------------
-rep("static bool synthesize_pcm(const Model& M, const char* text, Vec<float>& pcm) {", """struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; };
-static CnStyle g_style;
+# ---------------- Breath / aperiodicity calibration inside vocoder ----------------
+rep("""    int n_samp = T * HOP;
+    Vec<float> f0_log, pulse, out, acc, wsum, pad;""", """    int n_samp = T * HOP;
+    Vec<float> sh_adj, sn_adj;
+    if (g_style.breath > 0.0f) {
+        // Transfer energy from harmonic envelope to noise envelope at higher frequencies
+        // (real female speech has much higher aperiodicity above 1 kHz than the raw vocoder mix)
+        sh_adj.resize(T * N_BINS_H); sn_adj.resize(T * N_BINS_N);
+        for (int b = 0; b < N_BINS_H; b++) {
+            float f = 12000.0f * (float)b / (float)(N_BINS_H - 1);
+            float w = f <= 800.0f ? 0.0f : (f >= 3000.0f ? 1.0f : (f - 800.0f) / (3000.0f - 800.0f));
+            float ln = g_style.breath * 12.0f * w * 0.115129f;
+            for (int tt = 0; tt < T; tt++) sh_adj[tt * N_BINS_H + b] = spec_h[tt * N_BINS_H + b] - ln;
+        }
+        for (int b = 0; b < N_BINS_N; b++) {
+            float f = 12000.0f * (float)b / (float)(N_BINS_N - 1);
+            float w = f <= 800.0f ? 0.0f : (f >= 3000.0f ? 1.0f : (f - 800.0f) / (3000.0f - 800.0f));
+            float ln = g_style.breath * 12.0f * w * 0.115129f;
+            for (int tt = 0; tt < T; tt++) sn_adj[tt * N_BINS_N + b] = spec_n[tt * N_BINS_N + b] + ln;
+        }
+        spec_h = sh_adj.d; spec_n = sn_adj.d;
+    }
+    Vec<float> f0_log, pulse, out, acc, wsum, pad;""")
 
-static void apply_presence_eq(float* pcm, int n, float gain_db) {
+# ---------------- Voice style (pitch / formant / speed / presence EQ) ----------------
+rep("static constexpr double PI = 3.14159265358979323846;", """static constexpr double PI = 3.14159265358979323846;
+
+struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; float breath = 1.5f; };
+static CnStyle g_style;""")
+
+rep("static bool synthesize_pcm(const Model& M, const char* text, Vec<float>& pcm) {", """static void apply_presence_eq(float* pcm, int n, float gain_db) {
     // RBJ peaking EQ around 4 kHz (presence range)
     const double f0 = 4000.0, Q = 0.9, A = std::pow(10.0, (double)gain_db / 40.0);
     const double w0 = 2.0 * PI * f0 / (double)SR;
@@ -463,11 +489,12 @@ const float* tts_pcm_ptr() { return g_wasm_pcm; }
 const float* tts_pcm_ptr() { return g_wasm_pcm; }
 
 __attribute__((export_name("tts_set_style")))
-void tts_set_style(float pitch, float formant, float speed, float presence_db) {
+void tts_set_style(float pitch, float formant, float speed, float presence_db, float breath) {
     g_style.pitch = pitch > 0.0f ? pitch : 1.0f;
     g_style.formant = formant > 0.0f ? formant : 1.0f;
     g_style.speed = speed > 0.0f ? speed : 1.0f;
     g_style.presence_db = presence_db;
+    g_style.breath = breath >= 0.0f ? breath : 1.5f;
 }
 } // extern "C\"""")
 
@@ -482,8 +509,8 @@ rep("""int main(int argc, char** argv) {
     }""", """static void parse_style(const char* v) {
     // format: pitch,formant,speed,presence_db
     const char* p = v;
-    float vals[4] = {1.0f, 1.0f, 1.0f, 0.0f};
-    for (int i = 0; i < 4 && p && *p; i++) {
+    float vals[5] = {1.0f, 1.0f, 1.0f, 0.0f, 1.5f};
+    for (int i = 0; i < 5 && p && *p; i++) {
         char* end = nullptr;
         double x = std::strtod(p, &end);
         if (end == p) break;
@@ -494,6 +521,7 @@ rep("""int main(int argc, char** argv) {
     if (vals[1] > 0.0f) g_style.formant = vals[1];
     if (vals[2] > 0.0f) g_style.speed = vals[2];
     g_style.presence_db = vals[3];
+    g_style.breath = vals[4];
 }
 
 int main(int argc, char** argv) {
