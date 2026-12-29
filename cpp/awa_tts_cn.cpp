@@ -48,7 +48,7 @@ static constexpr int N_FFT_N = 256;
 static constexpr int N_BINS_N = 129;
 static constexpr double PI = 3.14159265358979323846;
 
-struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; float breath = 0.3f; };
+struct CnStyle { float pitch = 1.0f; float formant = 1.0f; float speed = 1.0f; float presence_db = 0.0f; float breath = 0.3f; float warm_db = 0.0f; float low_db = 0.0f; float air_db = 0.0f; };
 static CnStyle g_style;
 
 // Minimal growable pod array (zero libc++ / std::vector overhead!)
@@ -1319,9 +1319,9 @@ static bool write_wav(const char* path, const float* pcm, int n) {
 }
 #endif
 
-static void apply_presence_eq(float* pcm, int n, float gain_db) {
-    // RBJ peaking EQ around 4 kHz (presence range)
-    const double f0 = 4000.0, Q = 0.9, A = std::pow(10.0, (double)gain_db / 40.0);
+static void apply_peaking_eq(float* pcm, int n, double f0, double Q, float gain_db) {
+    // RBJ peaking EQ
+    const double A = std::pow(10.0, (double)gain_db / 40.0);
     const double w0 = 2.0 * PI * f0 / (double)SR;
     const double cw = std::cos(w0), sw = std::sin(w0);
     const double alpha = sw / (2.0 * Q);
@@ -1526,7 +1526,10 @@ static bool synthesize_pcm(const Model& M, const char* text, Vec<float>& pcm) {
         std::memcpy(spec_n.d, tn.d, sizeof(float) * (size_t)T * N_BINS_N);
     }
     vocode_pcm(f0.d, spec_h.d, spec_n.d, T, M.glottal_phase, M.c.n_phase, dur[0], dur[L - 1], pcm);
-    if (g_style.presence_db != 0.0f) apply_presence_eq(pcm.d, pcm.n, g_style.presence_db);
+    if (g_style.presence_db != 0.0f) apply_peaking_eq(pcm.d, pcm.n, 2800.0, 1.0, g_style.presence_db);
+    if (g_style.warm_db != 0.0f) apply_peaking_eq(pcm.d, pcm.n, 750.0, 1.0, g_style.warm_db);
+    if (g_style.low_db != 0.0f) apply_peaking_eq(pcm.d, pcm.n, 300.0, 0.6, g_style.low_db);
+    if (g_style.air_db != 0.0f) apply_peaking_eq(pcm.d, pcm.n, 9000.0, 0.7, g_style.air_db);
 #else
     // Tier 1 (APU) & Tier 2 (MCU): ZERO FFT, ZERO 257-bin spectrum expansion! Pass compact (zh, zn) directly!
     Vec<float> zh_all, zn_all;
@@ -1603,12 +1606,15 @@ __attribute__((export_name("tts_pcm_ptr")))
 const float* tts_pcm_ptr() { return g_wasm_pcm; }
 
 __attribute__((export_name("tts_set_style")))
-void tts_set_style(float pitch, float formant, float speed, float presence_db, float breath) {
+void tts_set_style(float pitch, float formant, float speed, float presence_db, float breath, float warm_db, float low_db, float air_db) {
     g_style.pitch = pitch > 0.0f ? pitch : 1.0f;
     g_style.formant = formant > 0.0f ? formant : 1.0f;
     g_style.speed = speed > 0.0f ? speed : 1.0f;
     g_style.presence_db = presence_db;
     g_style.breath = breath >= 0.0f ? breath : 0.3f;
+    g_style.warm_db = warm_db;
+    g_style.low_db = low_db;
+    g_style.air_db = air_db;
 }
 } // extern "C"
 #else
@@ -1647,8 +1653,8 @@ static bool run_g2p_engine(const char* g2p_bin, const char* g2p_model, const cha
 static void parse_style(const char* v) {
     // format: pitch,formant,speed,presence_db
     const char* p = v;
-    float vals[5] = {1.0f, 1.0f, 1.0f, 0.0f, 0.3f};
-    for (int i = 0; i < 5 && p && *p; i++) {
+    float vals[8] = {1.0f, 1.0f, 1.0f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 8 && p && *p; i++) {
         char* end = nullptr;
         double x = std::strtod(p, &end);
         if (end == p) break;
@@ -1660,6 +1666,9 @@ static void parse_style(const char* v) {
     if (vals[2] > 0.0f) g_style.speed = vals[2];
     g_style.presence_db = vals[3];
     g_style.breath = vals[4];
+    g_style.warm_db = vals[5];
+    g_style.low_db = vals[6];
+    g_style.air_db = vals[7];
 }
 
 int main(int argc, char** argv) {
