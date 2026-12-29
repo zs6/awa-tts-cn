@@ -99,6 +99,10 @@
     <textarea id="text" placeholder="例如：今天天气不错，我们一起去公园散步吧。">今天天气不错，我们一起去公园散步吧。</textarea>
     <div class="chips" id="chips"></div>
     <div class="row">
+      <span class="field" style="margin:0 2px 0 0">音色</span>
+      <div class="models" id="styles"></div>
+    </div>
+    <div class="row">
       <div class="models" id="models"></div>
       <div class="spacer"></div>
       <button class="go" id="go">合成语音</button>
@@ -140,9 +144,15 @@
     '绿色的小鸟在雪地里唱歌。',
     '银行的行长说，2024年12月31号下午三点开会，不要迟到。'
   ];
+  var STYLES = [
+    { name: '原声', p: 1.0, f: 1.0, s: 1.0, e: 0 },
+    { name: '曼波风', p: 1.30, f: 1.22, s: 0.90, e: 5 },
+    { name: '更嗲', p: 1.45, f: 1.35, s: 0.84, e: 6 }
+  ];
   var ex = null, mem = null;
   var modelCache = {};
   var current = MODELS[0];
+  var currentStyle = STYLES[1];
   var lastUrl = null;
 
   function b64ToBytes(b64) {
@@ -190,6 +200,7 @@
     var heap = new Uint8Array(ex.memory.buffer);
     heap.set(u8, ptr);
     heap[ptr + u8.length] = 0;
+    if (ex.tts_set_style) ex.tts_set_style(currentStyle.p, currentStyle.f, currentStyle.s, currentStyle.e);
     var t0 = performance.now();
     var n = ex.tts_synth(ptr);
     var ms = performance.now() - t0;
@@ -215,13 +226,29 @@
       $('dur').textContent = (r.pcm.length / 24000).toFixed(2) + ' 秒';
       $('ms').textContent = Math.round(r.ms) + ' ms';
       $('msize').textContent = (current.size / 1024).toFixed(2) + ' KB';
-      setStatus('合成完成 · ' + (blob.size / 1024).toFixed(1) + ' KB WAV · 24 kHz 单声道');
+      setStatus('合成完成（' + currentStyle.name + '） · ' + (blob.size / 1024).toFixed(1) + ' KB WAV · 24 kHz 单声道');
       audio.play().catch(function () {});
     } catch (e) {
       setStatus('出错了：' + (e && e.message ? e.message : e), true);
     } finally {
       $('go').disabled = false;
     }
+  }
+
+  function renderStyles() {
+    var box = $('styles');
+    box.innerHTML = '';
+    STYLES.forEach(function (st) {
+      var b = document.createElement('button');
+      b.textContent = st.name;
+      if (st === currentStyle) b.className = 'active';
+      b.onclick = function () {
+        currentStyle = st;
+        renderStyles();
+        setStatus('音色已切换为：' + st.name + '（重新点击“合成语音”试听）');
+      };
+      box.appendChild(b);
+    });
   }
 
   function renderModels() {
@@ -258,7 +285,7 @@
   }
 
   async function boot() {
-    renderChips(); renderModels();
+    renderChips(); renderStyles(); renderModels();
     try {
       var wasmBytes = b64ToBytes(AWA_DATA.wasm);
       var mod = await WebAssembly.instantiate(wasmBytes, {});
