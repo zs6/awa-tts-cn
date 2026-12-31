@@ -379,9 +379,16 @@ def main():
             step = int(ck["step"])
             print(f"fully resumed from {a.resume} at step {step}", flush=True)
         elif "G" in ck:
-            loaded, miss = warm_start_generator(G, ck["G"])
-            print(f"warm-started G from legacy ckpt {a.resume} (step {ck.get('step')}): "
-                  f"{loaded} tensors loaded, {miss} missing/unmatched; D+optim fresh", flush=True)
+            sd_g = ck["G"]
+            if any(k.endswith("weight_g") for k in sd_g):
+                # G-only checkpoint from this script (weight_norm keys): restore G, fresh D/optim
+                G.load_state_dict(sd_g)
+                step = int(ck.get("step", 0))
+                print(f"resumed G-only (new format) from {a.resume} at step {step}; D+optim fresh", flush=True)
+            else:
+                loaded, miss = warm_start_generator(G, sd_g)
+                print(f"warm-started G from legacy ckpt {a.resume} (step {ck.get('step')}): "
+                      f"{loaded} tensors loaded, {miss} missing/unmatched; D+optim fresh", flush=True)
 
     mean_t = torch.from_numpy(mel_mean).to(dev)
     std_t = torch.from_numpy(mel_std).to(dev)
