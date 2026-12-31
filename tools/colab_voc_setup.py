@@ -11,6 +11,9 @@ os.makedirs(WORK + "/out_voc", exist_ok=True)
 for f in os.listdir(REPO):
     if f.endswith((".py", ".json")):
         shutil.copy(os.path.join(REPO, f), os.path.join(WORK, f))
+tv = os.path.join(REPO, "tools", "train_vocoder.py")
+if os.path.exists(tv):
+    shutil.copy(tv, os.path.join(WORK, "train_vocoder.py"))
 txt = os.path.join(REPO, "data", "manbo_texts.json")
 shutil.copy(txt, os.path.join(WORK, "data", "manbo_texts.json"))
 print("scripts:", len([x for x in os.listdir(WORK) if x.endswith(".py")]), "texts:", os.path.getsize(os.path.join(WORK, "data", "manbo_texts.json")))
